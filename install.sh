@@ -16,21 +16,13 @@ readonly JUPITER_TEMP="${HOME}/jupiter_temp"
 readonly BACKUP_DIR="${JUPITER_TEMP}/config_backup_$(date +%Y%m%d_%H%M%S)"
 readonly LOG_FILE="${JUPITER_TEMP}/jupiter-install-$(date +%Y%m%d_%H%M%S).log"
 
-# Temporary directory for builds (will be cleaned up)
-TEMP_BUILD_DIR=""
-
 # Where a replacement clone is staged before it is swapped in. Empty unless one
 # is being staged, which is also how the cleanup knows to leave it alone.
 DOTFILES_STAGING_DIR=""
 
-# AUR helper choice (will be set interactively)
-AUR_HELPER=""
-
 # Progress tracking
 CURRENT_STEP=0
-# Counted from the step calls in main(), which is 18. It was 15 while main()
-# had grown to 19, so the tail of every run announced itself as "STEP 19/15".
-readonly TOTAL_STEPS=19
+readonly TOTAL_STEPS=14
 
 # Installation summary tracking
 declare -a INSTALL_SUMMARY=()
@@ -39,10 +31,11 @@ declare -a INSTALL_SUMMARY=()
 # Process ID for sudo keep-alive
 SUDO_PID=""
 
-# Expected configuration folders in the repo
+# Expected configuration folders in the repo. Noctalia replaces the whole
+# waybar/mako/gtklock/matugen/vicinae stack, so it is the only shell folder
+# besides niri itself.
 readonly CONFIG_FOLDERS=(
-  niri waybar fish fastfetch mako alacritty starship
-  vicinae gtklock zathura matugen scripts
+  niri noctalia fish fastfetch alacritty starship
 )
 
 # Configurations that are a single file in the config directory rather than a
@@ -56,50 +49,34 @@ readonly CONFIG_FOLDERS=(
 # below are a floor and not an exact size.
 readonly CONFIG_FILES=("pavucontrol.ini")
 
-# AUR packages. vicinae-bin is the only one, and every one of its runtime
-# dependencies is named in PACMAN_PACKAGES above, so this step resolves nothing
-# and just installs what yay built.
-readonly AUR_PACKAGES=(
-  vicinae-bin
-)
-
-# Official repository packages
+# Official repository packages. Everything the desktop needs is here: there is
+# no AUR step, so a provider choice appears in this one transaction and streams
+# live to the terminal (see log_and_show below).
 readonly PACMAN_PACKAGES=(
-  niri waybar fish fastfetch mako alacritty starship eza
-  zathura zathura-pdf-mupdf ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols
-  qt5-wayland qt6-wayland polkit-gnome jq 7zip man-db bat
-  gtklock curl libnotify pavucontrol thunar awww matugen librewolf bottom
-  # Referenced by the configs, so installed rather than left dangling:
-  #   qt5ct, qt6ct        the platform-theme plugin niri/config.kdl names with
-  #                       QT_QPA_PLATFORMTHEME, without which Qt cannot read
-  #                       the Colloid theme in ~/.themes
-  #   networkmanager      nmtui, which fish/config.fish aliases as `wifi`
-  qt5ct qt6ct networkmanager
-  # vicinae-bin is the only AUR package, and these are its runtime
-  # dependencies as of 0.29.0, named here rather than left to yay. A
-  # dependency with more than one provider is what makes a transaction stop
-  # and ask, and the provider list goes to a stdout that is a pipe here, so
-  # the options can sit in a buffer the reader never sees. Installed up
-  # front, yay resolves nothing and only installs the package it built.
-  # Re-check these when the AUR package bumps its dependency list.
-  nodejs qt6-base qt6-declarative qt6-svg layer-shell-qt libqalculate
-  qtkeychain-qt6 syntax-highlighting
+  # Installer prerequisites. base.sh installs these on the first stage, but
+  # install.sh must also stand alone on a machine where they are present.
+  git curl
+  # Desktop: niri is the compositor, noctalia is the entire shell around it.
+  niri noctalia adw-gtk-theme alacritty fish fastfetch starship eza
+  # Noctalia renders GTK through adw-gtk3; Qt applications read that same
+  # theme through libqgtk3.so, which ships with qt5-base and qt6-base. The
+  # *-wayland packages provide the Wayland platform plugins. qt5ct/qt6ct are
+  # deliberately absent: QT_QPA_PLATFORMTHEME=gtk3 does not need them.
+  qt5-base qt6-base qt5-wayland qt6-wayland
+  # Noctalia plays notification and shell sounds through the freedesktop sound
+  # theme; the package does not depend on one, so name it explicitly.
+  sound-theme-freedesktop
+  # Referenced by the configs or needed by a step below:
+  #   networkmanager   nmtui, which fish/config.fish aliases as `wifi`
+  #   xdg-user-dirs    xdg-user-dirs-update, which creates ~/Pictures
+  networkmanager xdg-user-dirs
+  # Everyday tools and applications named in niri/config.kdl and the README.
+  ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols 7zip man-db bat
+  libnotify pavucontrol thunar librewolf bottom
   # Flips a USB mobile broadband dongle out of the storage-only mode it comes
-  # in, so its real driver can bind and it works as a modem. Nothing in the
-  # configs calls it and no desktop is broken without it, so it is installed
-  # here rather than left to be fetched by hand the first time a dongle is
-  # plugged in and appears as a CD-ROM.
+  # in, so its real driver can bind and it works as a modem.
   usb_modeswitch
 )
-
-# The polkit agent that niri starts, by absolute path, because that is the only
-# way it is started: niri/config.kdl runs it from /usr/lib/polkit-gnome, where
-# it is not in PATH and so cannot be found the way the other binaries are. It is
-# the one file the polkit-gnome package ships under that name, and the polkit
-# daemon it talks to is a hard dependency of it, so checking this one path covers
-# the whole authentication chain. Keep this path and the spawn line in niri's
-# config in step.
-readonly POLKIT_AGENT_PATH="/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 
 # ==========================
 # COLOR OUTPUT
@@ -181,8 +158,25 @@ error() {
 # environment and drops LD_PRELOAD, so the preload would never reach pacman.
 # stdbuf is in coreutils, which pacman depends on, so it is always installed.
 # The log file is identical either way, only the live display changes.
+#
+# install.sh used to duplicate this pipeline at each pacman call, and the
+# transaction that actually asked a dependency question (the AUR helper build,
+# through makepkg -si) was the one call that did not have it. That is why the
+# provider list appeared only after the prompt here while base.sh scrolled
+# normally. Every transaction now goes through pacman_stream below, so there is
+# one place to get this right and no call can opt out by accident.
 log_and_show() {
   tee -a "${LOG_FILE}" || true
+}
+
+# Run one pacman transaction with live output. `sudo` wraps stdbuf, not the
+# other way round: sudo drops LD_PRELOAD, which is how stdbuf reaches pacman.
+# Input comes from /dev/tty so a provider choice is answered at the terminal
+# rather than from the script's stdin.
+pacman_stream() {
+  local action="$1"
+  shift
+  sudo stdbuf -oL -eL pacman "${action}" "$@" < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"
 }
 
 fatal() {
@@ -267,11 +261,6 @@ version() {
 # ==========================
 
 cleanup_temp_files() {
-  if [[ -n "${TEMP_BUILD_DIR}" ]] && [[ -d "${TEMP_BUILD_DIR}" ]]; then
-    info "Cleaning up temporary build directory..."
-    rm -rf "${TEMP_BUILD_DIR}" 2> /dev/null || true
-  fi
-
   # A staged clone that never got swapped in. Whatever it was replacing is still
   # in place, so removing this loses nothing.
   if [[ -n "${DOTFILES_STAGING_DIR}" ]] && [[ -d "${DOTFILES_STAGING_DIR}" ]]; then
@@ -488,16 +477,6 @@ verify_binary() {
   return 0
 }
 
-# Quiet counterpart to verify_binary, for the branches that install the missing
-# binary themselves. A binary that is about to be installed is not a fault, and
-# reporting it as one puts an [ERROR] line on the console immediately before the
-# step that fixes it, which reads as a failure that is still to come. Keep this
-# for pre-install checks and verify_binary for the step that actually asserts a
-# binary has to be there by then.
-binary_installed() {
-  command -v "$1" &> /dev/null
-}
-
 # ==========================
 # BACKUP FUNCTIONS
 # ==========================
@@ -643,7 +622,7 @@ restore_backup() {
 
 update_system() {
   info "Updating system packages..."
-  if sudo stdbuf -oL pacman -Syu < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"; then
+  if pacman_stream -Syu; then
     msg "System updated successfully."
   else
     fatal "Failed to update system packages."
@@ -651,393 +630,57 @@ update_system() {
 }
 
 install_base_tools() {
-  info "Installing base development tools..."
-  if sudo stdbuf -oL pacman -S --needed git base-devel curl < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"; then
+  info "Installing the tools install.sh needs (git, curl)..."
+  if pacman_stream -S --needed git curl; then
     msg "Base tools installed."
   else
-    fatal "Failed to install base development tools."
-  fi
-}
-
-choose_aur_helper() {
-  info "Checking for AUR helper..."
-
-  if command -v yay &> /dev/null; then
-    if yay --version &> /dev/null; then
-      AUR_HELPER="yay"
-      msg "yay AUR helper detected and working."
-      return 0
-    else
-      warn "yay is installed but broken (likely due to pacman/libalpm upgrade). Reinstalling..."
-      # Only the names pacman actually has. `yay` is a virtual provided by
-      # yay-bin, so naming both made pacman abort the whole removal with
-      # "target not found" and remove nothing, and the || true hid that, so
-      # the reinstall below then wrote over a package pacman thought was fine.
-      local -a stale_helpers=()
-      mapfile -t stale_helpers < <(pacman -Qq 2> /dev/null | grep -E '^yay(-bin)?$' || true)
-      if [[ ${#stale_helpers[@]} -gt 0 ]]; then
-        sudo stdbuf -oL pacman -Rns "${stale_helpers[@]}" < /dev/tty 2>&1 | log_and_show "${LOG_FILE}" || true
-      fi
-    fi
-  fi
-
-  AUR_HELPER="yay"
-  install_yay
-}
-
-install_yay() {
-  info "Installing yay-bin AUR helper..."
-
-  TEMP_BUILD_DIR="$(mktemp -d)"
-
-  if [[ ! -d "${TEMP_BUILD_DIR}" ]]; then
-    fatal "Failed to create temporary directory for yay build"
-  fi
-
-  info "Cloning yay-bin repository (this may take a moment)..."
-  if ! retry_command 3 git clone --depth=1 https://aur.archlinux.org/yay-bin.git "${TEMP_BUILD_DIR}" --clean-dir="${TEMP_BUILD_DIR}" 2>&1 | log_and_show "${LOG_FILE}"; then
-    fatal "Failed to clone yay-bin repository after multiple attempts."
-  fi
-
-  info "Building yay-bin package (this may take a few minutes)..."
-  if ! (cd "${TEMP_BUILD_DIR}" && stdbuf -oL makepkg -si < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"); then
-    fatal "Failed to build and install yay-bin."
-  fi
-
-  info "Cleaning up yay-bin build directory..."
-  cleanup_temp_files
-  TEMP_BUILD_DIR=""
-
-  if verify_binary yay; then
-    msg "yay-bin installed successfully from AUR."
-  else
-    fatal "yay-bin installation completed but binary not found."
-  fi
-}
-
-check_yay_linkage() {
-  if command -v yay &> /dev/null; then
-    if ldd "$(command -v yay)" | grep -q "not found"; then
-      warn "Detected broken shared library linkage in yay. Reinstalling."
-      # Only the names pacman actually has. `yay` is a virtual provided by
-      # yay-bin, so naming both made pacman abort the whole removal with
-      # "target not found" and remove nothing, and the || true hid that, so
-      # the reinstall below then wrote over a package pacman thought was fine.
-      local -a stale_helpers=()
-      mapfile -t stale_helpers < <(pacman -Qq 2> /dev/null | grep -E '^yay(-bin)?$' || true)
-      if [[ ${#stale_helpers[@]} -gt 0 ]]; then
-        sudo stdbuf -oL pacman -Rns "${stale_helpers[@]}" < /dev/tty 2>&1 | log_and_show "${LOG_FILE}" || true
-      fi
-      install_yay
-    fi
+    fatal "Failed to install base tools."
   fi
 }
 
 install_pacman_packages() {
   info "Installing official repository packages..."
-  info "This may take several minutes..."
+  info "This may take several minutes; dependency choices appear live below."
 
-  if sudo stdbuf -oL pacman -S --needed "${PACMAN_PACKAGES[@]}" < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"; then
+  if pacman_stream -S --needed "${PACMAN_PACKAGES[@]}"; then
     msg "Official packages installed successfully."
   else
     fatal "Failed to install official repository packages."
   fi
 }
 
-install_aur_packages() {
-  info "Installing AUR packages using ${AUR_HELPER}..."
-
-  # IFS is newline+tab in this script, so join explicitly for a single-line hint.
-  local target_list
-  printf -v target_list '%s ' "${AUR_PACKAGES[@]}"
-  info "Installing: ${target_list% }"
-  info "This may take several minutes..."
-
-  if stdbuf -oL "${AUR_HELPER}" -S --needed "${AUR_PACKAGES[@]}" < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"; then
-    msg "AUR packages installed successfully."
-  else
-    fatal "Failed to install AUR packages."
-  fi
-}
-
 # ==========================
-# THEME MANAGEMENT
+# THEME CONFIGURATION
 # ==========================
 
-install_colloid_theme() {
-  local theme_installed=false
-  local themes_dir="${HOME}/.themes"
+configure_gtk_theme() {
+  info "Configuring the GTK theme..."
 
-  if [[ -d "${themes_dir}/Colloid" ]] ||
-    [[ -d "${themes_dir}/Colloid-Dark" ]] ||
-    [[ -d "${themes_dir}/Colloid-Grey" ]] ||
-    [[ -d "${themes_dir}/Colloid-Grey-Dark" ]]; then
-    theme_installed=true
-  fi
-
-  if [[ "${theme_installed}" == "true" ]]; then
-    msg "Colloid GTK theme is already installed. Skipping..."
+  # adw-gtk-theme ships the adw-gtk3 theme, which is what
+  # QT_QPA_PLATFORMTHEME=gtk3 also picks up for Qt applications. Noctalia's
+  # built-in gtk3/gtk4 templates restyle it from the wallpaper palette, so
+  # there is no separate theme clone to install or keep in sync here.
+  if ! gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3' 2> /dev/null; then
+    warn "Could not set the GTK theme with gsettings; set it in your desktop settings."
     return 0
   fi
 
-  local theme_dir
-  theme_dir="$(mktemp -d)"
+  msg "GTK theme set to adw-gtk3; Noctalia keeps it in sync with the wallpaper."
 
-  if [[ ! -d "${theme_dir}" ]]; then
-    warn "Failed to create temporary directory for Colloid theme"
-    return 1
-  fi
-
-  info "Installing Colloid GTK theme..."
-  info "Cloning Colloid theme repository (this may take a moment)..."
-
-  if ! retry_command 3 git clone --depth=1 https://github.com/vinceliuice/Colloid-gtk-theme "${theme_dir}" --clean-dir="${theme_dir}" 2>&1 | log_and_show "${LOG_FILE}"; then
-    rm -rf "${theme_dir}"
-    warn "Failed to clone Colloid theme repository after multiple attempts."
-    return 1
-  fi
-
-  info "Installing Colloid theme variants..."
-  if ! (cd "${theme_dir}" && ./install.sh --libadwaita --tweaks all rimless 2>&1 | log_and_show "${LOG_FILE}"); then
-    rm -rf "${theme_dir}"
-    warn "Failed to install Colloid theme (default variant)."
-    return 1
-  fi
-
-  info "Installing Colloid theme (grey-black variant)..."
-  if ! (cd "${theme_dir}" && ./install.sh --libadwaita --theme grey --tweaks black rimless 2>&1 | log_and_show "${LOG_FILE}"); then
-    rm -rf "${theme_dir}"
-    warn "Failed to install Colloid theme (grey-black variant)."
-    return 1
-  fi
-
-  rm -rf "${theme_dir}"
-  msg "Colloid GTK theme installed successfully."
-  return 0
-}
-
-install_rosepine_theme() {
-  local theme_installed=false
-  local themes_dir="${HOME}/.themes"
-
-  if [[ -d "${themes_dir}/Rosepine-Dark-Moon" ]] ||
-    [[ -d "${themes_dir}/Rosepine-Light-Moon" ]]; then
-    theme_installed=true
-  fi
-
-  if [[ "${theme_installed}" == "true" ]]; then
-    msg "Rose Pine GTK theme is already installed. Skipping..."
-    return 0
-  fi
-
-  local theme_dir
-  theme_dir="$(mktemp -d)"
-
-  if [[ ! -d "${theme_dir}" ]]; then
-    warn "Failed to create temporary directory for Rose Pine theme"
-    return 1
-  fi
-
-  info "Installing Rose Pine GTK theme..."
-  info "Cloning Rose Pine theme repository (this may take a moment)..."
-
-  if ! retry_command 3 git clone --depth=1 https://github.com/Fausto-Korpsvart/Rose-Pine-GTK-Theme "${theme_dir}" --clean-dir="${theme_dir}" 2>&1 | log_and_show "${LOG_FILE}"; then
-    rm -rf "${theme_dir}"
-    warn "Failed to clone Rose Pine theme repository after multiple attempts."
-    return 1
-  fi
-
-  info "Installing Rose Pine theme with moon variant..."
-  if ! (cd "${theme_dir}/themes" && ./install.sh --libadwaita --tweaks moon macos 2>&1 | log_and_show "${LOG_FILE}"); then
-    rm -rf "${theme_dir}"
-    warn "Failed to install Rose Pine theme."
-    return 1
-  fi
-
-  rm -rf "${theme_dir}"
-  msg "Rose Pine GTK theme installed successfully."
-  return 0
-}
-
-install_osaka_theme() {
-  local theme_installed=false
-  local themes_dir="${HOME}/.themes"
-
-  if [[ -d "${themes_dir}/Osaka-Dark-Solarized" ]] ||
-    [[ -d "${themes_dir}/Osaka-Light-Solarized" ]]; then
-    theme_installed=true
-  fi
-
-  if [[ "${theme_installed}" == "true" ]]; then
-    msg "Osaka GTK theme is already installed. Skipping..."
-    return 0
-  fi
-
-  local theme_dir
-  theme_dir="$(mktemp -d)"
-
-  if [[ ! -d "${theme_dir}" ]]; then
-    warn "Failed to create temporary directory for Osaka theme"
-    return 1
-  fi
-
-  info "Installing Osaka GTK theme..."
-  info "Cloning Osaka theme repository (this may take a moment)..."
-
-  if ! retry_command 3 git clone --depth=1 https://github.com/Fausto-Korpsvart/Osaka-GTK-Theme "${theme_dir}" --clean-dir="${theme_dir}" 2>&1 | log_and_show "${LOG_FILE}"; then
-    rm -rf "${theme_dir}"
-    warn "Failed to clone Osaka theme repository after multiple attempts."
-    return 1
-  fi
-
-  info "Installing Osaka theme with solarized variant..."
-  if ! (cd "${theme_dir}/themes" && ./install.sh --libadwaita --tweaks solarized macos 2>&1 | log_and_show "${LOG_FILE}"); then
-    rm -rf "${theme_dir}"
-    warn "Failed to install Osaka theme."
-    return 1
-  fi
-
-  rm -rf "${theme_dir}"
-  msg "Osaka GTK theme installed successfully."
-  return 0
-}
-
-install_gtk_themes() {
-  info "Installing GTK themes..."
-  info "This may take several minutes..."
-
-  local themes_dir="${HOME}/.themes"
-  mkdir -p "${themes_dir}"
-
-  local installed_themes=()
-  local failed_themes=()
-
-  if install_colloid_theme; then
-    installed_themes+=("Colloid")
+  # App icons in Noctalia's launcher and tray follow the GTK icon theme.
+  # Adwaita ships with GTK, so no user-local theme bundle is needed.
+  if gsettings set org.gnome.desktop.interface icon-theme 'Adwaita' 2> /dev/null; then
+    msg "GTK icon theme set to Adwaita."
   else
-    failed_themes+=("Colloid")
+    warn "Could not set the GTK icon theme; set it in your desktop settings."
   fi
-
-  if install_rosepine_theme; then
-    installed_themes+=("Rose-Pine")
-  else
-    failed_themes+=("Rose-Pine")
-  fi
-
-  if install_osaka_theme; then
-    installed_themes+=("Osaka")
-  else
-    failed_themes+=("Osaka")
-  fi
-
-  if [[ ${#installed_themes[@]} -gt 0 ]]; then
-    msg "Successfully installed ${#installed_themes[@]} GTK theme(s): $(IFS=' ' ; echo "${installed_themes[*]}")"
-  fi
-
-  if [[ ${#failed_themes[@]} -gt 0 ]]; then
-    # "${failed_themes[*]}" alone joins with the first character of IFS, which
-    # line 4 sets to $'\n\t', so it printed one theme per line inside a single
-    # warn and, because log() uses $*, as a multi-line log entry.
-    local joined_failed_themes
-    joined_failed_themes="$(IFS=' ' ; echo "${failed_themes[*]}")"
-    warn "Failed to install ${#failed_themes[@]} GTK theme(s): ${joined_failed_themes}"
-    warn "You can manually install these themes later if needed."
-  fi
-
-  # A theme is cosmetic. Returning 1 here reached the ERR trap through set -e
-  # and killed an install that had not yet reached the dotfiles, over a GitHub
-  # outage while cloning a stylesheet. The failure is already reported above and
-  # the install carries on without it.
-  if [[ ${#installed_themes[@]} -eq 0 ]]; then
-    warn "No GTK themes were installed. The desktop will use the default theme."
-    warn "theme-sync.sh will report this until a theme is installed by hand."
-  fi
-
-  return 0
-}
-
-install_colloid_icons() {
-  local icon_dir="${HOME}/.icons"
-
-  if [[ -d "${icon_dir}/Colloid" ]]; then
-    msg "Colloid icon theme is already installed. Skipping..."
-    return 0
-  fi
-
-  local icons_dir
-  icons_dir="$(mktemp -d)"
-
-  if [[ ! -d "${icons_dir}" ]]; then
-    warn "Failed to create temporary directory for Colloid icons"
-    return 1
-  fi
-
-  info "Installing Colloid icon theme..."
-  info "Cloning Colloid icon theme repository (this may take a moment)..."
-
-  if ! retry_command 3 git clone --depth=1 https://github.com/vinceliuice/Colloid-icon-theme "${icons_dir}" --clean-dir="${icons_dir}" 2>&1 | log_and_show "${LOG_FILE}"; then
-    rm -rf "${icons_dir}"
-    warn "Failed to clone Colloid icon theme repository after multiple attempts."
-    return 1
-  fi
-
-  info "Installing Colloid icon theme with all schemes (bold)..."
-  # -d ensures we install to ~/.icons and do NOT trigger a hidden sudo prompt
-  if ! (cd "${icons_dir}" && ./install.sh -d "${HOME}/.icons" --scheme all --bold 2>&1 | log_and_show "${LOG_FILE}"); then
-    rm -rf "${icons_dir}"
-    warn "Failed to install Colloid icon theme."
-    return 1
-  fi
-
-  rm -rf "${icons_dir}"
-  msg "Colloid icon theme installed successfully."
-  return 0
-}
-
-install_icon_themes() {
-  info "Installing icon themes..."
-  info "This may take several minutes..."
-
-  local icons_dir="${HOME}/.icons"
-  mkdir -p "${icons_dir}"
-
-  local installed_icons=()
-  local failed_icons=()
-
-  if install_colloid_icons; then
-    installed_icons+=("Colloid")
-  else
-    failed_icons+=("Colloid")
-  fi
-
-  if [[ ${#installed_icons[@]} -gt 0 ]]; then
-    msg "Successfully installed ${#installed_icons[@]} icon theme(s): ${installed_icons[*]}"
-  fi
-
-  if [[ ${#failed_icons[@]} -gt 0 ]]; then
-    # joined explicitly for the same reason as the themes above: [*] would
-    # otherwise join on newline.
-    local joined_failed_icons
-    joined_failed_icons="$(IFS=' ' ; echo "${failed_icons[*]}")"
-    warn "Failed to install ${#failed_icons[@]} icon theme(s): ${joined_failed_icons}"
-    warn "You can manually install these icon themes later if needed."
-  fi
-
-  # Cosmetic, and nothing downstream depends on it, so this warns rather than
-  # returning 1 into the ERR trap.
-  if [[ ${#installed_icons[@]} -eq 0 ]]; then
-    warn "No icon themes were installed. The desktop will use the default icons."
-  fi
-
-  return 0
 }
 
 verify_all_binaries() {
   info "Verifying all required binaries are installed..."
   local missing_binaries=()
   local binaries_to_check=(
-    niri waybar fish fastfetch mako alacritty starship
-    vicinae gtklock zathura matugen awww librewolf btm
+    niri noctalia fish fastfetch alacritty starship librewolf btm
   )
 
   for binary in "${binaries_to_check[@]}"; do
@@ -1053,26 +696,6 @@ verify_all_binaries() {
   fi
 
   msg "All required binaries verified."
-
-  verify_polkit_agent
-}
-
-# The polkit agent is not on PATH, so the loop above cannot see it, and its
-# absence is silent: niri starts it, the spawn fails, and the desktop comes up
-# with no way to ask for a password. Nothing that needs root works after that
-# and nothing on screen says why. Not fatal, the rest of the desktop is fine
-# without it, but too quiet to leave to be discovered.
-verify_polkit_agent() {
-  if [[ -x "${POLKIT_AGENT_PATH}" ]]; then
-    msg "polkit agent: ${POLKIT_AGENT_PATH}"
-    return 0
-  fi
-
-  warn "No polkit agent at ${POLKIT_AGENT_PATH}, which is where niri starts it."
-  warn "Without it nothing can ask for a password: mounting disks, changing"
-  warn "network settings or installing packages from a desktop tool will fail."
-  info "Install it with: ${CYAN}sudo pacman -S polkit-gnome${NC}"
-  info "The polkit daemon itself is a dependency of that package."
 }
 
 # ==========================
@@ -1084,7 +707,7 @@ configure_shells() {
 
   if ! command -v fish &> /dev/null; then
     info "Installing fish..."
-    if sudo stdbuf -oL pacman -S --needed fish < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"; then
+    if pacman_stream -S --needed fish; then
       msg "fish installed successfully."
     else
       warn "Failed to install fish. It may already be installed."
@@ -1115,7 +738,7 @@ set_default_shell() {
   if [[ -z "${fish_bin}" ]]; then
     warn "fish is not installed. Installing it now..."
 
-    if sudo stdbuf -oL pacman -S --needed fish < /dev/tty 2>&1 | log_and_show "${LOG_FILE}"; then
+    if pacman_stream -S --needed fish; then
       fish_bin="$(command -v fish)" || fish_bin=""
       if [[ -z "${fish_bin}" ]]; then
         error "Failed to locate fish after installation."
@@ -1504,58 +1127,19 @@ update_xdg_user_dirs() {
 }
 
 # ==========================
-# SYSTEMD SERVICE MANAGEMENT
+# NOCTALIA STATE
 # ==========================
 
-create_systemd_services() {
-  info "Niri handles autostart via its config file."
-  info "The following services are started by niri.conf:"
-  printf "  - polkit-gnome-authentication-agent\n"
-  printf "  - awww-daemon\n"
-  printf "  - waybar\n"
-  printf "  - vicinae server\n"
-  printf "\n"
-  info "Creating gtklock service for manual/idle trigger only..."
+prepare_noctalia_state() {
+  info "Preparing Noctalia state directory..."
 
-  local service_dir="${HOME}/.config/systemd/user"
-  mkdir -p "${service_dir}"
-  create_gtklock_service "${service_dir}"
+  # Autostart already lives in niri/config.kdl as:
+  #   spawn-at-startup "noctalia"
+  # Noctalia writes GUI-managed overrides to settings.toml, so this directory
+  # only needs to exist before the settings window first saves.
+  mkdir -p "${HOME}/.local/state/noctalia"
 
-  systemctl --user daemon-reload 2>&1 | log_and_show "${LOG_FILE}" || warn "Failed to reload systemd daemon."
-
-  printf "\n"
-  info "gtklock service has been created but NOT enabled by default."
-  info "To manually lock your screen: systemctl --user start gtklock"
-  info "To enable autostart on login: systemctl --user enable gtklock"
-  printf "\n"
-
-  msg "Systemd services configured."
-}
-
-create_gtklock_service() {
-  local service_dir="$1"
-
-  if ! binary_installed gtklock; then
-    warn "gtklock binary not found, skipping service creation"
-    return
-  fi
-
-  local gtklock_bin
-  gtklock_bin="$(command -v gtklock)"
-
-  cat > "${service_dir}/gtklock.service" << EOF
-[Unit]
-Description=GTKLock Screen Locker
-Documentation=man:gtklock(1)
-
-[Service]
-Type=simple
-ExecStart=${gtklock_bin}
-Restart=no
-EOF
-
-  info "Created: gtklock.service (manual trigger only)"
-  info "Note: gtklock will NOT autostart. Trigger it via 'systemctl --user start gtklock'"
+  msg "Noctalia state directory ready."
 }
 
 # ==========================
@@ -1605,9 +1189,9 @@ EOF
   printf "  3. Log in to start using your new setup\n"
   printf "\n"
   printf "${BLUE}${BOLD}Important Notes:${NC}\n"
-  printf "  • Services are auto-started by niri.conf, not systemd\n"
-  printf "  • awww-daemon, waybar, vicinae, and polkit start automatically\n"
-  printf "  • gtklock can be triggered manually or via idle timeout\n"
+  printf "  • Noctalia is started by niri on login; there are no shell user units\n"
+  printf "  • The bar, notifications, lock screen and polkit agent are Noctalia's\n"
+  printf "  • Wallpapers drive the palette; pick one with MOD+W\n"
   printf "\n"
   separator
 }
@@ -1629,35 +1213,17 @@ main() {
   update_system
   add_summary "System packages updated"
 
-  # MOVED UP: Must install git/base-devel BEFORE attempting to build yay
-  step "Installing Base Development Tools"
+  step "Installing Base Tools"
   install_base_tools
-  add_summary "Base development tools installed (git, base-devel, curl)"
-
-  step "AUR Helper Selection and Installation"
-  choose_aur_helper
-  add_summary "AUR helper configured: ${AUR_HELPER}"
+  add_summary "Base tools installed (git, curl)"
 
   step "Installing Official Repository Packages"
   install_pacman_packages
-  add_summary "Official packages installed (niri, waybar, fish, etc.)"
+  add_summary "Official packages installed (niri, noctalia, adw-gtk-theme, ...)"
 
-  # CRITICAL: This checks for the broken libalpm link before using yay
-  step "Checking broken yay"
-  check_yay_linkage
-  add_summary "Checked for yay linkage issues"
-
-  step "Installing AUR Packages"
-  install_aur_packages
-  add_summary "AUR packages installed (vicinae)"
-
-  step "Installing GTK Themes"
-  install_gtk_themes
-  add_summary "GTK themes installed (Colloid, Rose-Pine, Osaka)"
-
-  step "Installing Icon Themes"
-  install_icon_themes
-  add_summary "Icon themes installed (Colloid icons)"
+  step "Configuring GTK Theme"
+  configure_gtk_theme
+  add_summary "GTK theme set to adw-gtk3"
 
   step "Verifying Installed Binaries"
   verify_all_binaries
@@ -1688,16 +1254,13 @@ main() {
   add_summary "Configuration symlinks created in ~/.config"
 
   step "Installing Wallpapers"
+  update_xdg_user_dirs
   install_wallpapers
   add_summary "Wallpapers installed to ~/Pictures/Wallpapers"
 
-  step "Configuring System Services"
-  create_systemd_services
-  add_summary "Systemd services configured"
-
-  step "Updating XDG User Directories"
-  update_xdg_user_dirs
-  add_summary "XDG user directories updated"
+  step "Preparing Noctalia State"
+  prepare_noctalia_state
+  add_summary "Noctalia state directory prepared"
 
   print_summary
 

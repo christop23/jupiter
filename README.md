@@ -2,24 +2,15 @@
 
 <div align="center">
 
-**A productive and clean [Niri](https://github.com/YaLTeR/niri) configuration setup**  
-_Dynamic theming • Borderless layouts • Minimal_
+**A productive and clean [Niri](https://github.com/YaLTeR/niri) setup with
+[Noctalia](https://noctalia.dev) as the native desktop shell**  
+_Wallpaper-driven theming • Rounded, borderless layouts • Minimal_
 
 ---
 
 ### Gallery
 
-<table>
-  <tr>
-    <td><img src="https://github.com/user-attachments/assets/b9221fe9-6e8f-4e26-b2a4-a67170512824" alt="Desktop View"/></td>
-  </tr>
-  <tr>
-    <td><img src="https://github.com/user-attachments/assets/c1184029-71d6-49a7-abb1-57661f738bad" alt="Workspace View"/></td>
-  </tr>
-  <tr>
-    <td><img src="https://github.com/user-attachments/assets/fba3cdae-5bbf-497c-b9f8-0cbd11c64d49" alt="Application Launcher"/></td>
-  </tr>
-</table>
+<img src="https://imgtree.co/preview/SSpLuySU.webp" alt="desktop.jpg" />
 
 ---
 
@@ -28,35 +19,43 @@ _Dynamic theming • Borderless layouts • Minimal_
 ## Contents
 
 - [Features](#features)
-- [Automatic Installation](#automatic-installation-recommended)
+- [Installation](#installation)
+  - [Stage 1: base.sh](#stage-1-basesh)
+  - [Stage 2: install.sh](#stage-2-installsh)
 - [What Gets Installed](#what-gets-installed)
-- [Themes](#themes)
+- [Top Bar](#top-bar)
+- [Theming](#theming)
+- [Configuration Layout](#configuration-layout)
 - [Preconfigured Tools](#preconfigured-tools)
 - [Keybinds](#keybinds)
-  - [System & Shortcuts](#system--shortcuts)
-  - [Applications](#applications)
-  - [Window Management](#window-management)
-  - [Workspace Management](#workspace-management)
-  - [Monitor Management](#monitor-management)
-  - [Layout Controls](#layout-controls)
-  - [Window Modes](#window-modes)
-  - [Utilities](#utilities)
 
 ## Features
 
-- Clean borderless, gapless minimal look
-- Dynamic theme switching system-wide
-- Out-of-Box preconfigured for all popular themes and applications
+- Clean borderless look with 10px gaps and 12px rounded window corners that
+  match the bar, with subtle window opacity (0.95 normally, 0.87 unfocused)
+  while LibreWolf stays fully opaque
+- One shell: Noctalia provides the bar, launcher, notifications, wallpaper,
+  lock screen, OSD, clipboard, session menu and polkit agent
+- The palette follows the wallpaper; Alacritty, GTK and niri are restyled
+  automatically
+- A single top bar with only useful indicators: hidden media when idle, CPU
+  gauge with percentage, and an icon-only network widget
+- Fish, Starship and Fastfetch configured out of the box
 
-## Automatic Installation (Recommended)
+## Installation
 
-For Arch Linux and Arch-based distributions (Manjaro, EndeavourOS, etc.):
+Installation is **two required stages**, run in this order:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/christop23/jupiter/main/install.sh | sh
-```
+1. `base.sh` installs only what is needed to reach a working graphical login,
+   then you reboot and log into Niri.
+2. `install.sh` runs inside that Niri session and installs the desktop shell
+   and links the dotfiles.
 
-**Important Requirements:**
+Both are necessary. Running `install.sh` on a fresh machine without first
+running `base.sh` and logging in will fail: it needs the Wayland session,
+`gsettings` and the user D-Bus services that stage 1 makes available.
+
+Requirements for both stages:
 
 ```
   Fresh or minimal Arch Linux installation recommended
@@ -65,167 +64,218 @@ curl -fsSL https://raw.githubusercontent.com/christop23/jupiter/main/install.sh 
   At least 5GB free disk space
 ```
 
-What the Script Does
+### Stage 1: base.sh
 
-The automated installer will:
-
-```
-   Verify system compatibility (Arch-based only)
-   Update your system packages
-   Ask whether to install an NVIDIA driver (matched to your kernel)
-   Ask whether to set up the greetd + tuigreet login greeter
-   Install base development tools (git, base-devel, curl)
-   Set up AUR helper (yay)
-   Install all required packages (niri, waybar, fish, etc.)
-   Install AUR packages (vicinae, etc.)
-   Install GTK themes (Colloid, Rose Pine, Osaka)
-   Install icon themes (Colloid icons)
-   Clone and configure dotfiles
-   Set up shell configuration (Fish)
-   Create systemd services
-   Install wallpapers
-   Backup existing configurations
+```bash
+curl -fsSL https://raw.githubusercontent.com/christop23/jupiter/main/base.sh | bash
 ```
 
-Installation Time: Approximately 15-30 minutes depending on your internet speed.
+`base.sh` installs Niri, Alacritty, greetd with tuigreet, the GNOME/GTK
+xdg-desktop-portal backends and the base build tools. It also sets up the greeter
+and the NVIDIA path where applicable. A small PAM change to `/etc/pam.d/greetd`
+makes your login password unlock GNOME Keyring, which Noctalia uses for its
+encrypted clipboard and notification storage.
 
-# What Gets Installed
+When `base.sh` finishes:
 
-Core Components
+```bash
+reboot
+```
 
-    Window Manager: Niri (Scrollable-tiling Wayland compositor)
-    Status Bar: Waybar (Highly customizable)
-    Terminal: Alacritty
-    Shell: Fish
-    Notification Daemon: Mako
-    Application Launcher: Vicinae
-    Screen Locker: GTKLock
-    Wallpaper Manager: awww
+At the tuigreet prompt, select **Niri** and log in. Do not skip this login:
+stage 2 needs a running Wayland session for `gsettings` and the user D-Bus
+services Noctalia talks to.
 
-Additional Tools
+### Stage 2: install.sh
 
-    File Manager: Thunar
-    PDF Viewer: Zathura
-    System Info: Fastfetch
-    Theme Manager: Matugen
-    Prompt: Starship
-    Authentication: Polkit-gnome
-    Utilities: eza
+From a terminal **inside that Niri session**:
 
-Development Tools
+```bash
+curl -fsSL https://raw.githubusercontent.com/christop23/jupiter/main/install.sh | bash
+```
 
-    Base development packages
-    Git and build essentials
+`install.sh` will:
 
-## Themes
+```
+  Verify the system, sudo and the network
+  Update packages and install the desktop stack (niri, noctalia, adw-gtk-theme, ...)
+  Set the GTK theme to adw-gtk3 and the icon theme to Adwaita
+  Verify the installed binaries
+  Configure Fish and set it as the default shell
+  Back up existing configs, clone the dotfiles and symlink them into ~/.config
+  Install the wallpapers into ~/Pictures/Wallpapers
+  Prepare the Noctalia state directory
+```
 
-[Matugen](https://github.com/InioX/matugen) generates the colour palette from
-the wallpaper, and `scripts/theme-sync.sh` applies it across the desktop when
-you pick a new wallpaper with `MOD + W`.
+Package transactions stream line by line to the terminal. If pacman asks you
+to choose between providers, the numbered options appear **before** the prompt,
+exactly as they do in `base.sh`.
 
-Two things about how that works are worth knowing, because both are easy to
-assume the other way round:
+Installation time is roughly 5-15 minutes depending on your connection.
 
-- Matugen writes `~/.config/gtk-3.0/gtk.css` and `~/.config/gtk-4.0/gtk.css`
-  directly. GTK loads `gtk.css` from those directories and nothing else, so a
-  file called `colors.css` there would be read by no application at all.
-- The GTK 4 stylesheet is written against the standard colour names, so
-  redefining those in the user stylesheet takes effect. The GTK 3 one is not:
-  Colloid's GTK 3 stylesheet paints its surfaces with literal colours and
-  barely uses a colour name at all, so GTK 3 is reached by the explicit
-  `window` / `headerbar` / `view` rules at the bottom of the template instead.
+## What Gets Installed
 
-The theme is chosen from the wallpaper's own path, so the name of the directory
-two levels above the image is what selects it. Each scheme below is a directory
-under `wallpapers/`, and each of those contains `Dark/` and/or `Light/`.
+Core:
 
-| Wallpaper scheme | GTK Theme                                                            | Icon Theme                     |
-| ---------------- | -------------------------------------------------------------------- | ------------------------------ |
-| Catppuccin       | [Colloid Catppuccin](https://github.com/vinceliuice/Colloid-gtk-theme) | Colloid Catppuccin             |
-| Dracula          | [Colloid Dracula](https://github.com/vinceliuice/Colloid-gtk-theme)   | Colloid Dracula                |
-| Everforest       | [Colloid Everforest](https://github.com/vinceliuice/Colloid-gtk-theme) | Colloid Everforest             |
-| Gruvbox          | [Colloid Gruvbox](https://github.com/vinceliuice/Colloid-gtk-theme)   | Colloid Gruvbox                |
-| Material         | [Colloid Grey](https://github.com/vinceliuice/Colloid-gtk-theme)      | Colloid                        |
-| Nord             | [Colloid Nord](https://github.com/vinceliuice/Colloid-gtk-theme)      | Colloid Nord                   |
-| Osaka            | [Osaka](https://github.com/Fausto-Korpsvart/Osaka-GTK-Theme)          | Colloid Everforest             |
-| Rose-Pine        | [Rosé Pine](https://github.com/Fausto-Korpsvart/Rose-Pine-GTK-Theme)  | Colloid Catppuccin             |
+    Compositor:       Niri (scrollable-tiling Wayland compositor)
+    Desktop shell:    Noctalia (bar, launcher, notifications, lock, wallpaper, OSD)
+    Terminal:         Alacritty
+    Shell:            Fish
+    Prompt:           Starship
+    System info:      Fastfetch
 
-Two of these do not have a matching Colloid icon variant, so they borrow the
-closest one: Rose-Pine uses the Catppuccin icons and Osaka uses Everforest.
-Material's dark variant is `Colloid-Grey-Dark`, which is a different name from
-its light one.
+Applications and tools:
 
-There is no Solarized wallpaper directory, so no wallpaper can select a
-Solarized theme, even though the Osaka GTK theme is installed under a
-Solarized name.
+    Browser:          LibreWolf
+    File manager:     Thunar
+    Audio:            Pavucontrol
+    Authentication:   Noctalia's built-in polkit agent
+    Utilities:        eza, bat, bottom, 7zip, man-db, libnotify
 
-Thanks to [vinceliuice](https://github.com/vinceliuice) and [Fausto-Korpsvart](https://github.com/Fausto-Korpsvart) for providing awesome GTK themes.
+There is no separate Waybar, Mako, GTKLock, Vicinae, awww or Matugen any more.
+Noctalia replaces all of them.
+
+## Top Bar
+
+`noctalia/config.toml` defines one horizontal bar at the top. It is 34px thick,
+uses 8px widget spacing, and is inset 10px from both ends and 10px from the
+screen edge (`thickness = 34`, `widget_spacing = 8`, `margin_ends = 10`,
+`margin_edge = 10`).
+
+| Lane | Widgets |
+| ---- | ------- |
+| `start` | launcher, wallpaper, workspaces |
+| `center` | clock |
+| `end` | media, sysmon, tray, notifications, clipboard, network, bluetooth, volume, brightness, battery, control-center, session |
+
+A few deliberate choices keep it quiet:
+
+- `media` hides itself when nothing is playing, so there is no permanent
+  "Nothing playing" label.
+- `sysmon` shows CPU usage as a gauge plus a percentage, without the extra
+  stat glyph.
+- `network` shows only its status glyph; the interface name is still in the
+  hover tooltip on wired connections.
+
+Middle-click a bar widget to open its settings. GUI changes are saved to
+`~/.local/state/noctalia/settings.toml` and take precedence over the tracked
+config, so check that file if a setting appears to be ignored.
+
+## Theming
+
+Noctalia reads the current wallpaper, derives a palette and applies it through
+its built-in templates. The tracked configuration in `noctalia/config.toml`
+enables the `alacritty`, `gtk3`, `gtk4` and `niri` templates, so a wallpaper
+change updates:
+
+- `~/.config/alacritty/themes/noctalia.toml` (imported by `alacritty.toml`)
+- `~/.config/gtk-3.0/gtk.css` and `~/.config/gtk-4.0/gtk.css`
+  (`adw-gtk3` is the base GTK theme)
+- `~/.config/niri/noctalia.kdl` (focus ring, borders, tab indicator, etc.)
+
+Those generated files are gitignored. The imports and includes are already in
+the tracked configs, so Noctalia never modifies a file in this repository.
+
+The bar text uses `JetBrainsMono Nerd Font` via `[bar.main]` in
+`noctalia/config.toml`. Noctalia's own status glyphs still come from its
+bundled Tabler icon font, but app icons in the launcher and tray follow the GTK
+icon theme. `install.sh` selects the stock `Adwaita` icon theme, so no extra
+icon-theme bundle is needed.
+
+Two settings files are involved:
+
+| File | Role |
+| ---- | ---- |
+| `~/.config/noctalia/config.toml` | Hand-written defaults shipped here |
+| `~/.local/state/noctalia/settings.toml` | GUI-managed overrides, written by Noctalia |
+
+If a change made in Noctalia's Settings window appears to win over
+`noctalia/config.toml`, that is expected: the GUI state takes precedence.
+`noctalia config validate` checks the merged result.
+
+### Wallpapers
+
+`wallpapers/` is copied to `~/Pictures/Wallpapers` and is what Noctalia
+browses. The `<Scheme>/<Dark|Light>/` tree is now just a way to organise the
+images; the directory name no longer selects a GTK theme. Use
+`MOD + W` to open the wallpaper panel, and its **Flatten** option to see every
+scheme at once. Rotating wallpapers is off by default; enable it in
+`[wallpaper.automation]` if you want it.
+
+## Configuration Layout
+
+Only these directories are symlinked into `~/.config`, and each is declared in
+`CONFIG_FOLDERS` (or `CONFIG_FILES`) in `install.sh`:
+
+    niri/         compositor config
+    noctalia/     shell config
+    alacritty/    terminal config
+    fish/         shell config
+    fastfetch/    system info config
+    starship/     prompt config
+    pavucontrol.ini
+
+`niri/config.kdl` ends with `include "noctalia.kdl" optional=true`, and
+`alacritty/alacritty.toml` imports
+`~/.config/alacritty/themes/noctalia.toml`. Both are safe before Noctalia has
+generated the files: niri skips a missing optional include and Alacritty skips
+a missing import.
+
+Qt applications use `QT_QPA_PLATFORMTHEME=gtk3`; `libqgtk3.so` comes from
+`qt5-base` and `qt6-base`, so no `qt5ct`/`qt6ct` is needed.
 
 ## Preconfigured Tools
 
-Every one of these is symlinked into `~/.config` by the installer, and each is
-listed in `install.sh` under `CONFIG_FOLDERS` or `CONFIG_FILES`:
-
-- Vicinae, Waybar, Fish, Fastfetch, Mako, Alacritty, Starship
-- Zathura, Thunar, GTKLock, pavucontrol
-- Matugen (`~/.config/matugen`) and `~/.config/scripts`
+- Noctalia (bar, launcher, notifications, lock screen, session menu)
+- Niri, Alacritty, Fish, Fastfetch, Starship
+- Thunar, pavucontrol, LibreWolf, bottom
+- Wallpapers in `~/Pictures/Wallpapers`
 
 ## Keybinds
 
 > **Note:** `MOD` is the Super/Windows key when niri runs on a TTY, which is the
-> normal case. niri maps it to Alt instead when running nested inside another
-> compositor, so testing in a window changes every binding below. Set it
-> explicitly with `input { mod-key "Super" }` if you want it fixed.
-
-### System & Shortcuts
-
-| Keybind                | Action                                |
-| ---------------------- | ------------------------------------- |
-| `MOD + Shift + Escape` | Show hotkey overlay (shortcuts panel) |
+> normal case. niri maps it to Alt when running nested inside another
+> compositor. Set `input { mod-key "Super" }` explicitly if you want it fixed.
 
 ### Applications
 
-| Keybind              | Action                                           |
-| -------------------- | ------------------------------------------------ |
-| `MOD + Return`       | Open terminal (Alacritty)                        |
-| `MOD + B`            | Open primary browser (LibreWolf)                 |
-| `MOD + Space`        | Toggle application launcher (Vicinae)            |
-| `MOD + P`            | Open power menu (lock, suspend, restart, exit)   |
-| `MOD + E`            | Open file manager (Thunar)                       |
-| `MOD + W`            | Open wallpaper selector                          |
-| `MOD + Shift + Q`    | Lock screen (GTKLock)                            |
+| Keybind              | Action                                        |
+| -------------------- | --------------------------------------------- |
+| `MOD + Return`       | Open terminal (Alacritty)                     |
+| `MOD + Space`        | Open Noctalia app launcher                    |
+| `MOD + B`            | Open LibreWolf                                |
+| `MOD + E`            | Open Thunar                                   |
+| `MOD + W`            | Open Noctalia wallpaper panel                 |
+| `MOD + P`            | Open Noctalia session menu (lock, exit, ...)  |
+| `MOD + V`            | Open clipboard history                        |
+| `MOD + Shift + C`    | Open control center                           |
+| `MOD + Shift + ,`    | Open Noctalia settings                        |
+| `MOD + Shift + Q`    | Lock screen                                   |
+| `MOD + G`            | Start Steam in Big Picture mode               |
 
 ### Window Management
 
-#### Focus Windows
+| Keybind                            | Action                             |
+| ---------------------------------- | ---------------------------------- |
+| `MOD + Q`                          | Close focused window               |
+| `MOD + H` or `MOD + Left`          | Focus window/column left           |
+| `MOD + J` or `MOD + Down`          | Focus workspace down / window down |
+| `MOD + K` or `MOD + Up`            | Focus workspace up / window up     |
+| `MOD + L` or `MOD + Right`         | Focus window/column right          |
+| `MOD + Shift + H` / `+ Left`       | Move column left                   |
+| `MOD + Shift + J`                  | Move column to workspace down      |
+| `MOD + Shift + K`                  | Move column to workspace up        |
+| `MOD + Shift + Down`               | Move window down                   |
+| `MOD + Shift + Up`                 | Move window up                     |
+| `MOD + Shift + L` / `+ Right`      | Move column right                  |
+| `MOD + Shift + Home` / `+ End`     | Move column to first/last          |
+| `MOD + Home` / `MOD + End`         | Focus first/last column            |
+| `ALT + Tab`                        | Noctalia window switcher           |
+| `ALT + Shift + Tab`                | Window switcher, reverse order     |
 
-| Keybind                    | Action                             |
-| -------------------------- | ---------------------------------- |
-| `MOD + H` or `MOD + Left`  | Focus window/column left           |
-| `MOD + J` or `MOD + Down`  | Focus workspace down / window down |
-| `MOD + K` or `MOD + Up`    | Focus workspace up / window up     |
-| `MOD + L` or `MOD + Right` | Focus window/column right          |
-| `MOD + Home`               | Focus first column                 |
-| `MOD + End`                | Focus last column                  |
-| `MOD + Q`                  | Close focused window               |
+### Mouse Navigation
 
-#### Move Windows
-
-| Keybind                                    | Action                                           |
-| ------------------------------------------ | ------------------------------------------------ |
-| `MOD + Shift + H` or `MOD + Shift + Left`  | Move column left                                 |
-| `MOD + Shift + J` or `MOD + Shift + Down`  | Move column to workspace down / move window down |
-| `MOD + Shift + K` or `MOD + Shift + Up`    | Move column to workspace up / move window up     |
-| `MOD + Shift + L` or `MOD + Shift + Right` | Move column right                                |
-| `MOD + Shift + Home`                       | Move column to first position                    |
-| `MOD + Shift + End`                        | Move column to last position                     |
-
-#### Mouse Navigation
-
-Scroll without a modifier navigates; with a modifier it moves. The vertical
-pair differs from the horizontal one, which is worth knowing before you reach
-for it: `MOD + Scroll` changes workspace, but `MOD + Ctrl + Scroll` changes the
-height of the window, not the column position.
+Scroll without a modifier navigates; with a modifier it moves.
 
 | Keybind                     | Action                        |
 | --------------------------- | ----------------------------- |
@@ -240,68 +290,40 @@ height of the window, not the column position.
 | `MOD + Ctrl + Scroll Down`  | Decrease window height by 5%  |
 | `MOD + Ctrl + Scroll Up`    | Increase window height by 5%  |
 
-### Workspace Management
+### Workspaces and Monitors
 
-#### Navigate Workspaces
+| Keybind               | Action                        |
+| --------------------- | ----------------------------- |
+| `MOD + 1-9`           | Switch to workspace 1-9       |
+| `MOD + Shift + 1-9`   | Move window to workspace 1-9  |
+| `MOD + Tab`           | Previous workspace            |
+| `MOD + Escape`        | Toggle overview                |
+| `MOD + Ctrl + H/J/K/L`| Focus monitor left/down/up/right |
+| `MOD + Ctrl + Arrows` | Focus monitor by direction     |
+| `MOD + Shift + Ctrl + H/J/K/L` | Move column to monitor |
+| `MOD + Shift + Ctrl + Arrows`  | Move column to monitor |
 
-| Keybind        | Action                        |
-| -------------- | ----------------------------- |
-| `MOD + 1-9`    | Switch to workspace 1-9       |
-| `MOD + Tab`    | Switch to previous workspace  |
-| `MOD + Escape` | Toggle overview mode          |
+### Layout and Window Modes
 
-#### Move Windows to Workspaces
-
-| Keybind             | Action                       |
-| ------------------- | ---------------------------- |
-| `MOD + Shift + 1-9` | Move window to workspace 1-9 |
-
-### Monitor Management
-
-#### Focus Monitors
-
-| Keybind                                  | Action              |
-| ---------------------------------------- | ------------------- |
-| `MOD + Ctrl + H` or `MOD + Ctrl + Left`  | Focus monitor left  |
-| `MOD + Ctrl + L` or `MOD + Ctrl + Right` | Focus monitor right |
-| `MOD + Ctrl + K` or `MOD + Ctrl + Up`    | Focus monitor up    |
-| `MOD + Ctrl + J` or `MOD + Ctrl + Down`  | Focus monitor down  |
-
-#### Move Windows to Monitors
-
-| Keybind                                                  | Action                       |
-| -------------------------------------------------------- | ---------------------------- |
-| `MOD + Shift + Ctrl + H` or `MOD + Shift + Ctrl + Left`  | Move window to monitor left  |
-| `MOD + Shift + Ctrl + L` or `MOD + Shift + Ctrl + Right` | Move window to monitor right |
-| `MOD + Shift + Ctrl + K` or `MOD + Shift + Ctrl + Up`    | Move window to monitor up    |
-| `MOD + Shift + Ctrl + J` or `MOD + Shift + Ctrl + Down`  | Move window to monitor down  |
-
-### Layout Controls
-
-| Keybind                    | Action                        |
-| -------------------------- | ----------------------------- |
-| `MOD + C`                  | Center focused column         |
-| `MOD + Ctrl + C`           | Center all visible columns    |
-| `MOD + [`                  | Decrease column width by 10%  |
-| `MOD + ]`                  | Increase column width by 10%  |
-| `MOD + Shift + [`          | Decrease window height by 10% |
-| `MOD + Shift + ]`          | Increase window height by 10% |
-
-### Window Modes
-
-| Keybind   | Action                 |
-| --------- | ---------------------- |
-| `MOD + T` | Toggle window floating |
-| `MOD + F` | Toggle fullscreen      |
-| `MOD + M` | Maximize column        |
+| Keybind                | Action                        |
+| ---------------------- | ----------------------------- |
+| `MOD + C`              | Center focused column         |
+| `MOD + Ctrl + C`       | Center all visible columns    |
+| `MOD + [` / `MOD + ]`  | Column width -/+ 10%          |
+| `MOD + Shift + [` / `]`| Window height -/+ 10%         |
+| `MOD + T`              | Toggle floating window        |
+| `MOD + F`              | Toggle fullscreen             |
+| `MOD + M`              | Maximize column               |
 
 ### Utilities
 
-| Keybind           | Action                      |
-| ----------------- | --------------------------- |
-| `MOD + S`         | Take screenshot (selection) |
-| `MOD + Shift + S` | Screenshot entire screen    |
-| `MOD + Ctrl + S`  | Screenshot current window   |
-| `MOD + Alt + W`   | Restart Waybar              |
+| Keybind              | Action                              |
+| -------------------- | ----------------------------------- |
+| `MOD + Shift + Escape` | Show the hotkey overlay           |
+| `MOD + S`            | Region screenshot (Noctalia)         |
+| `MOD + Shift + S`    | Fullscreen screenshot               |
+| `MOD + Ctrl + S`     | Window screenshot                   |
+| `MOD + Alt + W`      | Toggle the Noctalia bar              |
+| Volume/brightness/media keys | Handled by Noctalia          |
 
 ---

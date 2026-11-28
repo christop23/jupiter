@@ -243,8 +243,61 @@ install_nvidia() {
 # GREETER CONFIGURATION
 # ==========================
 
+configure_gnome_keyring_pam() {
+  local pam_file="/etc/pam.d/greetd"
+  local tmp_file
+
+  if [[ ! -f "${pam_file}" ]]; then
+    warn "${pam_file} not found; skipping GNOME Keyring PAM auto-unlock."
+    return 0
+  fi
+
+  # Keep one pristine copy for rollback. Reruns must not overwrite it with an
+  # already-patched stack, or the backup stops being useful.
+  if [[ ! -f "${pam_file}.jupiter-backup" ]]; then
+    sudo cp -f "${pam_file}" "${pam_file}.jupiter-backup" 2> /dev/null || true
+  fi
+
+  # greetd authenticates through system-local-login but does not unlock the
+  # GNOME Keyring, so Noctalia's encrypted clipboard/notification storage makes
+  # gcr-prompter ask for the default keyring password on every login. Insert
+  # the keyring hooks after the existing auth/session stacks and strip old
+  # copies first, which keeps the step idempotent. The password hook lets a
+  # future password change update the keyring too.
+  tmp_file="$(mktemp)"
+  if awk '
+    index($0, "pam_gnome_keyring.so") { next }
+    {
+      line[++n] = $0
+      if ($1 == "auth" && $0 !~ /^[[:space:]]*#/) last_auth = n
+      if ($1 == "session" && $0 !~ /^[[:space:]]*#/) last_session = n
+    }
+    END {
+      auth = "auth       optional     pam_gnome_keyring.so"
+      session = "session    optional     pam_gnome_keyring.so auto_start"
+      password = "password   optional     pam_gnome_keyring.so"
+      if (n == 0) { print auth; print session; print password; exit }
+      auth_after = last_auth ? last_auth : n
+      session_after = last_session ? last_session : auth_after
+      for (i = 1; i <= n; i++) {
+        out[++m] = line[i]
+        if (i == auth_after) out[++m] = auth
+        if (i == session_after) out[++m] = session
+      }
+      out[++m] = password
+      for (i = 1; i <= m; i++) print out[i]
+    }
+  ' "${pam_file}" > "${tmp_file}" && sudo tee "${pam_file}" < "${tmp_file}" > /dev/null 2>&1; then
+    msg "GNOME Keyring PAM auto-unlock added to ${pam_file}."
+  else
+    rm -f "${tmp_file}"
+    fatal "Failed to configure GNOME Keyring PAM auto-unlock in ${pam_file}."
+  fi
+  rm -f "${tmp_file}"
+}
+
 configure_greeter() {
-  info "Configuring greetd + tuigreet..."
+  info "Configuring greetd + tuigreet + keyring unlock..."
 
   # Disable conflicting display managers
   local service
@@ -266,9 +319,9 @@ configure_greeter() {
   # --background matrix paints the digital rain behind the login form. tuigreet
   # draws the form on top and clears the cells it covers, so the prompt stays
   # readable. Animations are off by default, and F4 opens a menu to switch to
-  # doom or back to none, so the animation is not baked in. Stream length, fall
-  # speed and the three green bands live in [background.matrix] in
-  # /etc/tuigreet/config.toml, which tuigreet hot-reloads while it runs.
+  # doom or back to none, so the animation is not baked in. This repo uses
+  # tuigreet's built-in matrix defaults; there is no /etc/tuigreet/config.toml
+  # to ship or keep in sync.
   sudo tee "${config_file}" > /dev/null 2>&1 << 'GREETER_CONFIG'
 [terminal]
 vt = 1
@@ -279,6 +332,8 @@ user = "greeter"
 GREETER_CONFIG
 
   msg "greetd configuration written."
+
+  configure_gnome_keyring_pam
 
   # Enable greetd
   if sudo systemctl enable greetd.service > /dev/null 2>&1; then
@@ -408,7 +463,7 @@ main() {
   step "Installing NVIDIA Packages"
   install_nvidia
 
-  step "Configuring Greetd + Tuigreet"
+  step "Configuring Greetd, Tuigreet, and Keyring"
   configure_greeter
 
   step "Enabling Paccache Timer"

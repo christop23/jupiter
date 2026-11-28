@@ -1,5 +1,8 @@
 [general]
-import = ["./colors.toml"]
+# Written by Noctalia's built-in alacritty template from the wallpaper palette.
+# The import is declared here so the generated file never changes this tracked
+# config; a missing theme file is simply skipped by alacritty.
+import = ["~/.config/alacritty/themes/noctalia.toml"]
 live_config_reload = true
 working_directory = "None"
 

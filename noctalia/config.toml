@@ -1,0 +1,101 @@
+# Noctalia configuration for Jupiter.
+#
+# This is the declarative layer. Noctalia also writes GUI-managed overrides to
+# ~/.local/state/noctalia/settings.toml, and those win over this file. If a
+# setting here appears to be ignored, check that file first.
+#
+# Validate the merged config with: noctalia config validate
+
+[shell]
+# Noctalia registers its own polkit agent, so niri no longer spawns
+# polkit-gnome and the package is not installed.
+polkit_agent = true
+
+[wallpaper]
+# install.sh copies wallpapers/ to this directory. The picker browses
+# subdirectories; use Flatten in the wallpaper panel to see every scheme at
+# once.
+directory = "~/Pictures/Wallpapers"
+fill_mode = "crop"
+transition = ["fade", "wipe", "zoom"]
+transition_duration = 1000
+transition_on_startup = false
+
+[wallpaper.automation]
+enabled = false
+interval_seconds = 1800
+order = "random"
+# The tree is <Scheme>/<Dark|Light>/<image>, so rotation must recurse to find
+# anything.
+recursive = true
+
+[theme]
+# The wallpaper is the palette source. Noctalia renders Alacritty, GTK and
+# niri through the templates below; matugen is not used.
+mode = "dark"
+source = "wallpaper"
+wallpaper_scheme = "vibrant"
+pure_black_dark = false
+
+[theme.templates]
+enable_builtin_templates = true
+builtin_ids = ["alacritty", "gtk3", "gtk4", "niri"]
+# No community templates are installed by default. Turn this on in Settings if
+# you want the community catalog.
+enable_community_templates = false
+
+# Stationary wallpaper in niri's overview. The matching layer rule in
+# niri/config.kdl places the regular wallpaper on the backdrop.
+[backdrop]
+enabled = false
+
+[notification]
+# Noctalia is the notification daemon; mako is gone.
+enable_daemon = true
+
+[lockscreen]
+enabled = true
+# Lock before suspend, including lid close and `systemctl suspend`.
+lock_before_suspend = true
+blurred_desktop = false
+transition = ["fade"]
+transition_duration = 1000
+
+[bar.main]
+position = "top"
+thickness = 34
+background_opacity = 0.95
+compositor_blur = true
+radius = 12
+margin_ends = 10
+margin_edge = 10
+padding = 14
+font_family = "JetBrainsMono Nerd Font"
+widget_spacing = 8
+reserve_space = true
+
+start = ["launcher", "wallpaper", "workspaces"]
+center = ["clock"]
+end = ["media", "sysmon", "tray", "notifications", "clipboard", "network", "bluetooth", "volume", "brightness", "battery", "control-center", "session"]
+
+# Keep media controls for when something is actually playing, but do not leave
+# "Nothing playing" occupying the bar the rest of the time. Both settings are
+# needed: one covers no MPRIS player at all, the other a paused/stopped player.
+[widget.media]
+hide_when_no_media = true
+hide_when_idle = true
+
+# Status icon only; the interface name is redundant on a wired connection and
+# is still available in the tooltip.
+[widget.network]
+show_label = false
+
+# Keep the gauge and the percentage, but drop the extra glyph so the widget
+# reads as one compact resource indicator.
+[widget.sysmon]
+type = "sysmon"
+stat = "cpu_usage"
+visualization = "gauge"
+show_glyph = false
+show_value = true
+label_show_units = true

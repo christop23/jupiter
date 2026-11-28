@@ -153,10 +153,6 @@ alias ......='cd ../../../../..'
 
 # Arch helpers
 alias gitpkg='pacman -Q | grep -i "\-git" | wc -l'
-# `update` is not defined here as well as in the System control block below.
-# Two definitions of one alias is not a merge, it is a second assignment: the
-# later one silently replaced this, so the pacman form below was unreachable.
-# The yay form under System control is the one that runs.
 alias cleanup='sudo pacman -Rns (pacman -Qtdq)'
 
 # Shortcuts
@@ -179,13 +175,14 @@ alias gd='git diff'
 alias gpush='git push'
 alias gpull='git pull'
 
-# System control
+# System control. No AUR helper is installed by either installer stage, so
+# these use pacman directly rather than pointing at a command that is missing.
 alias wifi='nmtui'
-alias install='yay -S'
-alias update='yay -Syu'
-alias search='yay -Ss'
-alias lsearch='yay -Qs'
-alias remove='yay -Rns'
+alias install='sudo pacman -S'
+alias update='sudo pacman -Syu'
+alias search='pacman -Ss'
+alias lsearch='pacman -Qs'
+alias remove='sudo pacman -Rns'
 alias shutdown='systemctl poweroff'
 
 ###################

@@ -1,8 +1,9 @@
 // Startup Applications
-spawn-sh-at-startup "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &"
-spawn-at-startup "awww-daemon"
-spawn-at-startup "waybar"
-spawn-at-startup "sh" "-c" "vicinae server &"
+//
+// Noctalia owns the bar, launcher, notifications, lock screen, wallpaper,
+// OSD, clipboard, session menu and polkit agent, so it is the only shell
+// process niri has to start.
+spawn-at-startup "noctalia"
 
 // General Settings
 prefer-no-csd
@@ -45,18 +46,20 @@ cursor {
 }
 
 overview {
-    // Rewritten from the matugen accent by theme-sync.sh on every wallpaper
-    // change. It used to be a fixed literal, so the overview kept the original
-    // theme's backdrop after every wallpaper change, which is the most visible
-    // stale colour in the compositor.
+    // Fallback colour behind the stationary wallpaper. Noctalia paints the
+    // wallpaper itself, so this only shows if the image has not loaded yet.
     backdrop-color "#1E1E2E"
     workspace-shadow {
         off
     }
 }
 
+// Stationary wallpaper: Noctalia's regular wallpaper layer is placed on the
+// overview backdrop instead of scrolling with the workspaces. This is option 2
+// in Noctalia's niri guide and pairs with [backdrop] enabled = false in
+// noctalia/config.toml.
 layer-rule {
-    match namespace="^awww-daemon$"
+    match namespace="^noctalia-wallpaper"
     place-within-backdrop true
 }
 
@@ -66,23 +69,25 @@ binds {
 
     // Application Shortcuts
     MOD+RETURN                          hotkey-overlay-title="Open Terminal: alacritty" { spawn-sh "alacritty"; }
-    MOD+SHIFT+Q                         hotkey-overlay-title="Lock Screen: gtklock" { spawn-sh "gtklock"; }
-    MOD+SPACE                            hotkey-overlay-title="Open App Launcher: vicinae" { spawn-sh "vicinae toggle"; }
+    MOD+SHIFT+Q                         hotkey-overlay-title="Lock Screen" { spawn-sh "noctalia msg session lock"; }
+    MOD+SPACE                           hotkey-overlay-title="Open App Launcher" { spawn-sh "noctalia msg panel-toggle launcher"; }
     MOD+B                               hotkey-overlay-title="Open Browser: librewolf" { spawn-sh "librewolf"; }
     MOD+E                               hotkey-overlay-title="File Manager: Thunar" { spawn-sh "thunar"; }
-    MOD+W                               hotkey-overlay-title="Open Wallpaper Selector" { spawn-sh "$HOME/.config/scripts/bgselector.sh"; }
-    // The power menu was reachable only from the waybar module, so it was
-    // unusable without a pointer. P is free in the single-key column, as are
-    // A D I N O R U V X Y Z -- A freed up when the launcher moved to
-    // MOD+SPACE, G when Steam took it below. The hjkl pairs further down are
-    // deliberate and sit alongside the arrow forms rather than replacing them.
-    MOD+P                               hotkey-overlay-title="Open Power Menu" { spawn-sh "$HOME/.config/scripts/powermenu.sh"; }
+    MOD+W                               hotkey-overlay-title="Open Wallpaper Selector" { spawn-sh "noctalia msg panel-toggle wallpaper"; }
+    MOD+P                               hotkey-overlay-title="Open Power Menu" { spawn-sh "noctalia msg panel-toggle session"; }
+    MOD+V                               hotkey-overlay-title="Open Clipboard History" { spawn-sh "noctalia msg panel-toggle clipboard"; }
+    MOD+SHIFT+C                         hotkey-overlay-title="Open Control Center" { spawn-sh "noctalia msg panel-toggle control-center"; }
+    MOD+SHIFT+COMMA                     hotkey-overlay-title="Open Noctalia Settings" { spawn-sh "noctalia msg settings-toggle"; }
     // -bigpicture is the flag Steam already documents for starting in its
     // console UI, and it works on a cold start, which the desktop file's
     // steam://open/bigpicture action does not: that one only takes effect on a
     // client that is already running. Launched here rather than through a
     // .desktop override so the key and the flag it passes stay in one place.
     MOD+G                               hotkey-overlay-title="Steam: Big Picture" { spawn-sh "steam -bigpicture"; }
+
+    // Window switcher
+    ALT+TAB                             hotkey-overlay-title="Switch Windows" { spawn-sh "noctalia msg window-switcher hold"; }
+    ALT+SHIFT+TAB                       hotkey-overlay-title="Switch Windows (reverse)" { spawn-sh "noctalia msg window-switcher hold reverse"; }
 
     // Window Management
     MOD+Q                               { close-window; }
@@ -194,21 +199,32 @@ binds {
     MOD+M                               { maximize-column; }
     // MOD+W                               { toggle-column-tabbed-display; }
 
-    // Utils
-    MOD+S                               { screenshot; }
-    MOD+SHIFT+S                         { screenshot-screen write-to-disk=true; }
-    MOD+CTRL+S                          { screenshot-window write-to-disk=true; }
+    // Utilities
+    MOD+S                               hotkey-overlay-title="Screenshot: region" { spawn-sh "noctalia msg screenshot-region"; }
+    MOD+SHIFT+S                         hotkey-overlay-title="Screenshot: fullscreen" { spawn-sh "noctalia msg screenshot-fullscreen"; }
+    MOD+CTRL+S                          hotkey-overlay-title="Screenshot: window" { spawn-sh "noctalia msg screenshot-window"; }
 
-    // Application Restarts
-    MOD+ALT+W                           { spawn "sh" "-c" "pgrep -x waybar >/dev/null && killall waybar || waybar &"; }
-    // use with toggle in waybar (doens't restart if not running)
-    // MOD+ALT+W                           { spawn "killall" "-SIGUSR1" "waybar"; }
+    // Bar visibility
+    MOD+ALT+W                           hotkey-overlay-title="Toggle Noctalia Bar" { spawn-sh "noctalia msg bar-toggle"; }
+
+    // Media and hardware keys
+    XF86AudioRaiseVolume                { spawn-sh "noctalia msg volume-up"; }
+    XF86AudioLowerVolume                { spawn-sh "noctalia msg volume-down"; }
+    XF86AudioMute                       { spawn-sh "noctalia msg volume-mute"; }
+    XF86AudioPlay                       { spawn-sh "noctalia msg media toggle"; }
+    XF86AudioNext                       { spawn-sh "noctalia msg media next"; }
+    XF86AudioPrev                       { spawn-sh "noctalia msg media previous"; }
+    XF86MonBrightnessUp                 { spawn-sh "noctalia msg brightness-up"; }
+    XF86MonBrightnessDown               { spawn-sh "noctalia msg brightness-down"; }
 }
 
 // Layout Settings
 layout {
-    gaps 0
+    // Match the bar's 10px end/edge inset so windows sit in the same frame:
+    // 10px from the screen edges and from each other.
+    gaps 10
     center-focused-column "on-overflow"
+    always-center-single-column
     background-color "transparent"
 
     preset-column-widths {
@@ -219,18 +235,11 @@ layout {
 
     // A width of 0 removes the focus indicator entirely, and with
     // focus-follows-mouse below there is then no way to tell which window has
-    // focus while navigating by keyboard. active-color is rewritten from the
-    // matugen accent on every wallpaper change, so the colour follows the
-    // theme; the width is what has to be non-zero for that to be visible.
+    // focus while navigating by keyboard. The colours live in noctalia.kdl at
+    // the bottom of this file, which Noctalia rewrites from the active
+    // palette; only the width belongs here.
     focus-ring {
         width 2
-        active-color "#1E1E2E"
-    }
-
-    // Not off: the colour below is rewritten from the matugen accent on every
-    // wallpaper change, and with insert-hint disabled that had nothing to show.
-    insert-hint {
-        color "#1E1E2E"
     }
 
     struts {}
@@ -326,10 +335,9 @@ window-rule {
     open-floating true
 }
 
-// Authentication dialogs. The agent this starts is polkit-gnome (see the
-// spawn line at the top of this file), so there is no KDE agent to match here;
-// the title rule below covers every agent including that one, and the generic
-// .*Authentication.* is still useful on its own.
+// Authentication dialogs. Noctalia runs its own polkit agent, so there is no
+// separate agent process to spawn. The title rule covers it and any other
+// agent that might appear.
 window-rule {
     match title=r#".*Authentication.*"#
     open-floating true
@@ -347,16 +355,35 @@ window-rule {
     open-floating true
 }
 
-// Global window appearance
+// Global window appearance. Match the bar's 12px radius and clip the client
+// surface so terminals like Alacritty follow the same rounded design.
 window-rule {
-    geometry-corner-radius 0
+    geometry-corner-radius 12
     clip-to-geometry true
 }
 
-// Inactive window transparency
+// Feathers-and-flame-style transparency. Browsers, media/creative apps and
+// games are excluded from every opacity rule so they stay fully opaque.
 window-rule {
-    match is-active=false
-    opacity 0.9
+    exclude app-id=r#"(?i)(librewolf|firefox|chromium|chrome|brave|vivaldi|opera|falkon|epiphany|browser)"#
+    exclude app-id=r#"(?i)(gimp|krita|blender|godot|vlc|imv|mpv|freetube|minecraft|blockbench)"#
+    exclude app-id=r#"(?i)libreoffice-(draw|impress)"#
+
+    opacity 0.95
+}
+
+window-rule {
+    match is-focused=false
+    exclude app-id=r#"(?i)(librewolf|firefox|chromium|chrome|brave|vivaldi|opera|falkon|epiphany|browser)"#
+    exclude app-id=r#"(?i)(gimp|krita|blender|godot|vlc|imv|mpv|freetube|minecraft|blockbench)"#
+    exclude app-id=r#"(?i)libreoffice-(draw|impress)"#
+
+    opacity 0.87
+}
+
+// Draw the focus ring around the clipped client surface instead of behind it.
+window-rule {
+    draw-border-with-background false
 }
 
 // Environment Variables
@@ -367,12 +394,9 @@ environment {
 
     // Wayland Platform Settings
     QT_QPA_PLATFORM "wayland"
-    // GTK3 is the platform theme, and it is what the Colloid theme in
-    // ~/.themes is written against. A Qt application needs a Qt platform-theme
-    // plugin to read it: qt5ct for Qt 5, qt6ct for Qt 6. Both are in
-    // PACMAN_PACKAGES in install.sh. Without them this variable names a theme
-    // Qt cannot find and it falls back to its own default, so it is set here
-    // and the packages are installed rather than the other way round.
+    // Qt reads the adw-gtk3 GTK theme through libqgtk3.so, which ships with
+    // qt5-base and qt6-base. That means this works without qt5ct/qt6ct; Noctalia
+    // keeps GTK in sync with the wallpaper through its GTK templates.
     QT_QPA_PLATFORMTHEME "gtk3"
     QT_QPA_PLATFORMTHEME_QT6 "gtk3"
     QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
@@ -405,4 +429,23 @@ environment {
     // vulkan-icd-loader; add intel-media-driver, libva-mesa-driver or
     // mesa-vaapi for the hardware video decode this was reaching for.
 }
+
+// Noctalia's settings window is a normal application window, not a shell
+// layer, so niri needs this rule to keep it floating at a usable size.
+window-rule {
+    match app-id="dev.noctalia.Noctalia"
+    open-floating true
+    default-column-width { fixed 1080; }
+    default-window-height { fixed 920; }
+}
+
+debug {
+    // Lets Noctalia's notification actions and window activation work despite
+    // the invalid serial that a shell layer's activation token carries.
+    honor-xdg-activation-with-invalid-serial
+}
+
+// Written by Noctalia's niri template on every palette change. `optional`
+// keeps niri happy on a fresh install before the first theme render.
+include "noctalia.kdl" optional=true
 

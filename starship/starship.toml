@@ -12,6 +12,7 @@ $python\
 $nodejs\
 $golang\
 $docker_context\
+$cmd_duration\
 $line_break\
 $character
 """
@@ -50,6 +51,12 @@ ssh_symbol = ""
 format = "[$hostname ]($style)"
 style = "bg:#A94744 fg:#0D1017"
 disabled = false
+
+# Show how long the previous command took, but only once it reaches 2s.
+[cmd_duration]
+min_time = 2000
+show_milliseconds = false
+format = " took [$duration](bold yellow)"
 
 [docker_context]
 symbol = " "
